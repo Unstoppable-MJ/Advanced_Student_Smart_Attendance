@@ -5,13 +5,15 @@ import TeacherDashboard from './pages/TeacherDashboard';
 import StudentDashboard from './pages/StudentDashboard';
 import Layout from './components/Layout';
 import Students from './pages/Students';
+import Subjects from './pages/Subjects';
+import Attendance from './pages/Attendance';
 
 const ProtectedRoute = ({ children, role }) => {
     const { user, loading } = useAuth();
 
     if (loading) return <div>Loading...</div>;
     if (!user) return <Navigate to="/login" />;
-    if (role && user.role !== role) return <Navigate to="/" />;
+    if (role && user.role !== role && !user.is_superuser) return <Navigate to="/" />;
 
     return children;
 };
@@ -29,9 +31,19 @@ function AppRoutes() {
                 </ProtectedRoute>
             }>
                 <Route index element={
-                    user?.role === 'teacher' ? <TeacherDashboard /> : <StudentDashboard />
+                    (user?.role === 'teacher' || user?.is_superuser) ? <TeacherDashboard /> : <StudentDashboard />
                 } />
                 <Route path="students" element={<Students />} />
+                <Route path="subjects" element={
+                    <ProtectedRoute role="teacher">
+                        <Subjects />
+                    </ProtectedRoute>
+                } />
+                <Route path="attendance/:subjectId" element={
+                    <ProtectedRoute role="teacher">
+                        <Attendance />
+                    </ProtectedRoute>
+                } />
                 {/* Additional routes will go here */}
             </Route>
         </Routes>

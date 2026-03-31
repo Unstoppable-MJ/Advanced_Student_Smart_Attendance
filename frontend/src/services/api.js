@@ -23,4 +23,9 @@ api.interceptors.response.use(
     }
 );
 
+export const getSubjects = () => api.get('/subjects/');
+export const getStudents = () => api.get('/students/');
+export const markAttendance = (data) => api.post('/attendance/mark/', data);
+
+export { api };
 export default api;

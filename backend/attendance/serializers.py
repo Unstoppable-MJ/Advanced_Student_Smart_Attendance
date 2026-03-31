@@ -10,6 +10,7 @@ class MyTokenObtainPairSerializer(TokenObtainPairSerializer):
 
         # Add custom claims
         token['role'] = user.role
+        token['is_superuser'] = user.is_superuser
         token['username'] = user.username
         token['name'] = user.get_full_name()
 
@@ -21,7 +22,7 @@ class MyTokenObtainPairView(TokenObtainPairView):
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'first_name', 'last_name', 'role', 'phone_number')
+        fields = ('id', 'username', 'email', 'first_name', 'last_name', 'role', 'phone_number', 'is_superuser')
 
 class SubjectSerializer(serializers.ModelSerializer):
     teacher_name = serializers.CharField(source='teacher.get_full_name', read_only=True)

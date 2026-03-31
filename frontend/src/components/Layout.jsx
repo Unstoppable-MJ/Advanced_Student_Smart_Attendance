@@ -49,7 +49,9 @@ const Layout = () => {
                             </div>
                             <div className="flex-1 min-w-0">
                                 <p className="text-sm font-semibold truncate">{user?.username}</p>
-                                <p className="text-xs text-slate-400 capitalize">{user?.role}</p>
+                                <p className="text-xs text-slate-400 capitalize">
+                                    {user?.is_superuser ? 'Admin' : (user?.role || 'User')}
+                                </p>
                             </div>
                         </div>
                     </div>

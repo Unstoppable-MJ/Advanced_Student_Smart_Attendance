@@ -1,7 +1,9 @@
 from rest_framework import viewsets, permissions, status
+import traceback
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from django.utils import timezone
+from django.db.models import Count, Q
 from .models import User, StudentProfile, Subject, Attendance
 from .serializers import UserSerializer, StudentProfileSerializer, SubjectSerializer, AttendanceSerializer
 from .tasks import send_attendance_alert
@@ -30,19 +32,19 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             return Attendance.objects.filter(subject__teacher=user)
         return Attendance.objects.all()
 
-    @action(detail=False, methods=['post'], url_path='bulk-mark')
-    def bulk_mark(self, request):
+    @action(detail=False, methods=['post'], url_path='mark')
+    def mark_attendance(self, request):
         """
         Expects:
         {
             "subject_id": 1,
             "date": "2026-03-31",
-            "absent_student_ids": [1, 2, 3]
+            "absent_students": [1, 2, 3]
         }
         """
         subject_id = request.data.get('subject_id')
         date = request.data.get('date', str(timezone.now().date()))
-        absent_student_ids = request.data.get('absent_student_ids', [])
+        absent_student_ids = request.data.get('absent_students', [])
         
         if not subject_id:
             return Response({"error": "Subject ID required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -70,9 +72,6 @@ class AttendanceViewSet(viewsets.ModelViewSet):
             attendance_records.append(AttendanceSerializer(obj).data)
             
             if is_absent:
-                # Use delay() for Celery, but explain it needs worker running
-                # For immediate testing, one could call it directly: 
-                # send_attendance_alert(student.user.get_full_name(), ...)
                 send_attendance_alert.delay(
                     student.user.get_full_name(),
                     subject.name,
@@ -101,31 +100,45 @@ class StudentViewSet(viewsets.ModelViewSet):
         if not username or not password:
             return Response({"error": "Username and password required"}, status=status.HTTP_400_BAD_REQUEST)
             
-        user = User.objects.create_user(
-            username=username,
-            password=password,
-            first_name=first_name,
-            last_name=last_name,
-            role='student'
-        )
-        
-        # Create profile
-        profile_data = {
-            "roll_number": request.data.get('roll_number'),
-            "parent_name": request.data.get('parent_name'),
-            "parent_email": request.data.get('parent_email'),
-            "parent_phone": request.data.get('parent_phone'),
-            "parent_telegram_id": request.data.get('parent_telegram_id'),
-        }
-        
-        profile = StudentProfile.objects.create(user=user, **profile_data)
-        return Response(StudentProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
+        try:
+            user = User.objects.create_user(
+                username=username,
+                password=password,
+                first_name=first_name,
+                last_name=last_name,
+                role='student'
+            )
+            
+            # Create profile
+            profile_data = {
+                "roll_number": request.data.get('roll_number'),
+                "parent_name": request.data.get('parent_name'),
+                "parent_email": request.data.get('parent_email'),
+                "parent_phone": request.data.get('parent_phone'),
+                "parent_telegram_id": request.data.get('parent_telegram_id'),
+            }
+            
+            profile = StudentProfile.objects.create(user=user, **profile_data)
+            return Response(StudentProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
+        except Exception as e:
+            traceback.print_exc()
+            if 'UNIQUE constraint failed: attendance_user.username' in str(e):
+                return Response({"error": "Username already exists"}, status=status.HTTP_400_BAD_REQUEST)
+            if 'UNIQUE constraint failed: attendance_studentprofile.roll_number' in str(e):
+                return Response({"error": "Roll number already exists"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 class DashboardStatsViewSet(viewsets.ViewSet):
+    permission_classes = [permissions.IsAuthenticated]
+    
     def list(self, request):
         user = request.user
         if user.role == 'student':
-            student = StudentProfile.objects.get(user=user)
+            try:
+                student = StudentProfile.objects.get(user=user)
+            except StudentProfile.DoesNotExist:
+                return Response({"error": "Student profile not found"}, status=status.HTTP_404_NOT_FOUND)
+                
             total_days = Attendance.objects.filter(student=student).count()
             present_days = Attendance.objects.filter(student=student, status='present').count()
             
@@ -141,7 +154,7 @@ class DashboardStatsViewSet(viewsets.ViewSet):
             }
             return Response(stats)
             
-        elif user.role == 'teacher':
+        elif user.role == 'teacher' or user.is_superuser:
             total_students = StudentProfile.objects.count()
             today_attendance = Attendance.objects.filter(subject__teacher=user).values('status').annotate(count=Count('id'))
             
@@ -151,4 +164,4 @@ class DashboardStatsViewSet(viewsets.ViewSet):
             }
             return Response(stats)
             
-        return Response({"error": "Invalid role"}, status=status.HTTP_400_BAD_MODULE)
+        return Response({"error": f"Invalid role: {user.role}"}, status=status.HTTP_400_BAD_REQUEST)
