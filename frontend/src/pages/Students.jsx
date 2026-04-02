@@ -60,7 +60,24 @@ const Students = () => {
                 roll_number: '', parent_name: '', parent_email: '', parent_phone: ''
             });
         } catch (err) {
-            alert('Error adding student');
+            console.error('Error adding student:', err.response?.data);
+            const errorData = err.response?.data;
+            let errorMessage = 'Error adding student';
+
+            if (errorData) {
+                if (typeof errorData === 'object') {
+                    // Extract errors from nested user object or profile fields
+                    const userErrors = errorData.user ? Object.entries(errorData.user).map(([field, msgs]) => `${field}: ${msgs.join(', ')}`) : [];
+                    const profileErrors = Object.entries(errorData)
+                        .filter(([key]) => key !== 'user')
+                        .map(([field, msgs]) => `${field}: ${Array.isArray(msgs) ? msgs.join(', ') : msgs}`);
+
+                    errorMessage = [...userErrors, ...profileErrors].join('\n') || JSON.stringify(errorData);
+                } else {
+                    errorMessage = errorData;
+                }
+            }
+            alert(errorMessage);
         } finally {
             setIsLoading(false);
         }

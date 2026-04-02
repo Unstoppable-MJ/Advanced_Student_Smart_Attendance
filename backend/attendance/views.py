@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status
+from django.db import transaction
 import traceback
 from rest_framework.response import Response
 from rest_framework.decorators import action
@@ -89,44 +90,13 @@ class StudentViewSet(viewsets.ModelViewSet):
     queryset = StudentProfile.objects.all()
     serializer_class = StudentProfileSerializer
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
-        # Handle user creation first
-        user_data = request.data.get('user', {})
-        username = user_data.get('username')
-        password = user_data.get('password')
-        first_name = user_data.get('first_name')
-        last_name = user_data.get('last_name')
-        
-        if not username or not password:
-            return Response({"error": "Username and password required"}, status=status.HTTP_400_BAD_REQUEST)
-            
-        try:
-            user = User.objects.create_user(
-                username=username,
-                password=password,
-                first_name=first_name,
-                last_name=last_name,
-                role='student'
-            )
-            
-            # Create profile
-            profile_data = {
-                "roll_number": request.data.get('roll_number'),
-                "parent_name": request.data.get('parent_name'),
-                "parent_email": request.data.get('parent_email'),
-                "parent_phone": request.data.get('parent_phone'),
-                "parent_telegram_id": request.data.get('parent_telegram_id'),
-            }
-            
-            profile = StudentProfile.objects.create(user=user, **profile_data)
-            return Response(StudentProfileSerializer(profile).data, status=status.HTTP_201_CREATED)
-        except Exception as e:
-            traceback.print_exc()
-            if 'UNIQUE constraint failed: attendance_user.username' in str(e):
-                return Response({"error": "Username already exists"}, status=status.HTTP_400_BAD_REQUEST)
-            if 'UNIQUE constraint failed: attendance_studentprofile.roll_number' in str(e):
-                return Response({"error": "Roll number already exists"}, status=status.HTTP_400_BAD_REQUEST)
-            return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        serializer = self.get_serializer(data=request.data)
+        if serializer.is_valid():
+            self.perform_create(serializer)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 class DashboardStatsViewSet(viewsets.ViewSet):
     permission_classes = [permissions.IsAuthenticated]

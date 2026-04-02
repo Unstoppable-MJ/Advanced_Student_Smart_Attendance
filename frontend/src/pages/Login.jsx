@@ -21,7 +21,8 @@ const Login = () => {
             await login(username, password);
             navigate('/');
         } catch (err) {
-            setError('Invalid username or password');
+            const message = err.response?.data?.detail || err.response?.data?.error || 'Invalid username or password';
+            setError(message);
         } finally {
             setIsLoading(false);
         }
